@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import sentry_sdk
@@ -21,7 +22,7 @@ def events() -> Iterator[list[dict[str, Any]]]:
     sentry_sdk.get_client().close()
 
 
-def start(events: list[dict[str, Any]]) -> at.Telemetry:
+def start(events: list[dict[str, Any]], **options: Any) -> at.Telemetry:
     t = at.Telemetry()
     # The default integrations stay on, as in an application.
     t.init(
@@ -29,7 +30,7 @@ def start(events: list[dict[str, Any]]) -> at.Telemetry:
             app="demo",
             environment="test",
             glitchtip=at.GlitchTipConfig(dsn="https://k@g.test/1"),
-            sentry_options={"transport": Capture(events)},
+            sentry_options={"transport": Capture(events), **options},
         )
     )
     return t
@@ -55,13 +56,27 @@ def test_an_unhandled_request_error_carries_no_cookie_or_address(
 
     app = Starlette(routes=[Route("/", fail)])
     client = TestClient(app, raise_server_exceptions=False)
-    client.cookies.set("session", "cookie-value-1")
-    client.get("/", headers={"Authorization": "Bearer token-value-1"})
+    # Made at run time: a literal would be in the source lines of the report.
+    cookie, token = uuid4().hex, uuid4().hex
+    client.cookies.set("session", cookie)
+    client.get("/", headers={"Authorization": f"Bearer {token}"})
 
     assert events, "no error was sent"
-    # Local variables in a stack trace can still hold the raw headers. An app that must not
-    # send them turns local variables off.
-    sent = json.dumps(events[0]["request"])
-    assert "cookie-value-1" not in sent
-    assert "token-value-1" not in sent
+    # The whole event: local variables would hold the raw headers.
+    sent = json.dumps(events)
+    assert cookie not in sent
+    assert token not in sent
     assert "user" not in events[0] or "ip_address" not in events[0]["user"]
+
+
+def test_an_app_can_turn_local_variables_on(events: list[dict[str, Any]]) -> None:
+    if "include_local_variables" in sentry_sdk.consts.DEFAULT_OPTIONS:
+        t = start(events, include_local_variables=True)
+    else:
+        t = start(events, data_collection={"stack_frame_variables": True})
+    try:
+        number = 42
+        raise ValueError(number)
+    except ValueError as error:
+        t.capture_error(error)
+    assert events[0]["exception"]["values"][0]["stacktrace"]["frames"][-1]["vars"]

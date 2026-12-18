@@ -122,6 +122,8 @@ at.TelemetryConfig(
 
 ## Gotchas
 
+- Error reports carry no local variables: in a web request they hold cookies and tokens. Turn them
+  on only for code that handles no secrets.
 - Umami answers `{"beep":"boop"}` with HTTP 200 and drops anything that looks like a bot. The default User-Agent is browser-shaped for that reason: do not override it.
 - Umami events sent from a server have no visitor IP or browser of their own (unless `capture_ip` is on); they join the browser's session through the shared user id.
 

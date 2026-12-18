@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+- Changed: error reports no longer carry local variables. In a web request, they held the raw
+  headers, and so cookies and tokens. To get them back, pass
+  `sentry_options={"data_collection": {"stack_frame_variables": True}}` on `sentry-sdk` 3, or
+  `{"include_local_variables": True}` on 2.
+- Check the events that your GlitchTip projects already hold, and delete those with secrets.
+
 ## 0.4.1
 
 - Fixed: with `sentry-sdk` 3, `init` failed with "Unknown option 'send_default_pii'" and only

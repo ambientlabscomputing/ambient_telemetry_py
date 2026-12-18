@@ -46,9 +46,16 @@ def normalize_error(err: object) -> BaseException:
 
 def _privacy_options(app_options: dict[str, Any]) -> dict[str, Any]:
     """Tells Sentry to collect no personal data by itself. sentry-sdk 3 replaced
-    ``send_default_pii`` with ``data_collection``, and refuses the old name."""
+    ``send_default_pii`` and ``include_local_variables`` with ``data_collection``, and
+    refuses the old names.
+
+    Local variables are off: in a web request they hold the raw headers, and so cookies and
+    tokens. An app can turn them on in ``sentry_options``."""
     if "send_default_pii" in sentry_sdk.consts.DEFAULT_OPTIONS:  # sentry-sdk 2
-        return {"send_default_pii": False}
+        return {
+            "send_default_pii": False,
+            "include_local_variables": app_options.get("include_local_variables", False),
+        }
     return {
         # Anything the app sets in `data_collection` replaces the same key here.
         "data_collection": {
@@ -59,6 +66,7 @@ def _privacy_options(app_options: dict[str, Any]) -> dict[str, Any]:
             "mcp": {"inputs": False, "outputs": False},
             "graphql": {"variables": False},
             "queues": False,
+            "stack_frame_variables": False,
             **app_options.get("data_collection", {}),
         }
     }
