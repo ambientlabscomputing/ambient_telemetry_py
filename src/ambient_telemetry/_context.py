@@ -15,6 +15,11 @@ class Context:
     session_id: str | None = None
     #: The end user's public IP (see ``TelemetryConfig.capture_ip``).
     ip: str | None = None
+    #: The end user's browser User-Agent. Forwarded to Umami only together with ``ip``.
+    user_agent: str | None = None
+    #: Umami distinct id to use instead of ``user_id``, e.g. an anonymous id the browser
+    #: sent before the user had a session. Errors keep ``user_id``.
+    distinct_id: str | None = None
 
 
 _EMPTY = Context()  # frozen dataclass: safe to share as the default
@@ -31,6 +36,8 @@ def bind(
     org_id: str | None = None,
     session_id: str | None = None,
     ip: str | None = None,
+    user_agent: str | None = None,
+    distinct_id: str | None = None,
 ) -> None:
     """Attach identity to every event/error emitted in the current context (request/task).
 
@@ -46,6 +53,8 @@ def bind(
             org_id=org_id if org_id is not None else cur.org_id,
             session_id=session_id if session_id is not None else cur.session_id,
             ip=public_ip(ip) or cur.ip,
+            user_agent=user_agent if user_agent is not None else cur.user_agent,
+            distinct_id=distinct_id if distinct_id is not None else cur.distinct_id,
         )
     )
 
@@ -57,10 +66,19 @@ def bound(
     org_id: str | None = None,
     session_id: str | None = None,
     ip: str | None = None,
+    user_agent: str | None = None,
+    distinct_id: str | None = None,
 ) -> Iterator[None]:
     token = _ctx.set(_ctx.get())
     try:
-        bind(user_id=user_id, org_id=org_id, session_id=session_id, ip=ip)
+        bind(
+            user_id=user_id,
+            org_id=org_id,
+            session_id=session_id,
+            ip=ip,
+            user_agent=user_agent,
+            distinct_id=distinct_id,
+        )
         yield
     finally:
         _ctx.reset(token)

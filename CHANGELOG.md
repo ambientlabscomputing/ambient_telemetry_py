@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- With `capture_ip` on, server events carry the caller's browser User-Agent as well as its IP,
+  so Umami files them under the same visitor as the browser's own events.
+- `bind(distinct_id=...)` sets the Umami distinct id independently of `user_id`.
+- Fixed: the Umami `cache` token is no longer reused. One token was shared by every user's
+  events in a process.
+
 ## 0.3.0
 - `capture_ip` (off by default): record the end user's public IP so events and errors can be filtered by it. Until now every server-side event and error carried the API server's own IP (Umami reads it from the connection; GlitchTip overwrites `user.ip_address` with the sender's IP).
 - `bind(ip=)` / `bound(ip=)`, and `TelemetryMiddleware` binds it per request from the ASGI peer address (what uvicorn's `--proxy-headers` produces), or from a trusted proxy header via `TelemetryMiddleware(app, ip_header="cf-connecting-ip")`. Only public addresses are kept; private, loopback, CGNAT and junk values are ignored.

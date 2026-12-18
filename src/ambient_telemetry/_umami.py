@@ -38,7 +38,6 @@ class UmamiTransport:
         self._sanitize_url = sanitize_url
         self._client = client or httpx.Client(timeout=timeout)
         self._base_delay = base_delay
-        self._cache_token: str | None = None
         self._queue: queue.Queue[tuple[bytes, int]] = queue.Queue(maxsize=_MAX_QUEUE)
         self._thread = threading.Thread(
             target=self._run, name="ambient-telemetry-umami", daemon=True
@@ -54,6 +53,7 @@ class UmamiTransport:
         title: str | None = None,
         distinct_id: str | None = None,
         ip: str | None = None,
+        user_agent: str | None = None,
     ) -> None:
         self._enqueue(
             "event",
@@ -64,6 +64,7 @@ class UmamiTransport:
                 "title": title,
                 "id": distinct_id,
                 "ip": ip,
+                "userAgent": user_agent,
             },
         )
 
@@ -73,9 +74,17 @@ class UmamiTransport:
         data: dict[str, Any] | None = None,
         url: str = "/",
         ip: str | None = None,
+        user_agent: str | None = None,
     ) -> None:
         self._enqueue(
-            "identify", {"url": url, "id": distinct_id, "data": data, "ip": ip}
+            "identify",
+            {
+                "url": url,
+                "id": distinct_id,
+                "data": data,
+                "ip": ip,
+                "userAgent": user_agent,
+            },
         )
 
     def flush(self, timeout: float = 2.0) -> bool:
@@ -122,8 +131,8 @@ class UmamiTransport:
             "Content-Type": "application/json",
             "User-Agent": self._cfg.user_agent,
         }
-        if self._cache_token:
-            headers["x-umami-cache"] = self._cache_token
+        # No x-umami-cache: that token pins one visitor's visit and identity, and this
+        # process sends on behalf of everyone.
         res = self._client.post(
             f"{self._cfg.host.rstrip('/')}/api/send", content=body, headers=headers
         )
@@ -132,9 +141,3 @@ class UmamiTransport:
             if res.status_code < 500 and res.status_code != 429:
                 return
             raise RuntimeError(f"umami {res.status_code}")
-        try:
-            token = res.json().get("cache")
-        except ValueError:
-            token = None
-        if token:
-            self._cache_token = token

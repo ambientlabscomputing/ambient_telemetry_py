@@ -52,6 +52,10 @@ class TelemetryMiddleware:
             token = _context._ctx.set(_context.Context())
             try:
                 for name, value in scope.get("headers", []):
+                    if name == b"user-agent":
+                        _context.bind(user_agent=value.decode("latin-1")[:500])
+                        break
+                for name, value in scope.get("headers", []):
                     if name == SESSION_HEADER:
                         session_id = value.decode("latin-1")
                         if _VALID.match(session_id):

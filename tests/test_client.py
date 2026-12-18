@@ -66,14 +66,15 @@ def test_track_payload_carries_identity() -> None:
     assert rec.requests[0].url == "https://u.test/api/send"
 
 
-def test_cache_token_is_replayed() -> None:
+def test_cache_token_is_not_replayed() -> None:
+    """The token pins one visitor's visit and identity; a server sends for many."""
     rec = Recorder()
     t = make(rec)
     t.track("a")
     assert t.flush()
     t.track("b")
     assert t.flush()
-    assert rec.requests[1].headers["x-umami-cache"] == "tok1"
+    assert "x-umami-cache" not in rec.requests[1].headers
 
 
 def test_retries_5xx_and_drops_4xx() -> None:

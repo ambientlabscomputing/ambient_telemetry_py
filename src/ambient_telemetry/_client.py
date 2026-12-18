@@ -148,8 +148,9 @@ class Telemetry:
                 url=url or "/",
                 name=ev[0],
                 data=merged or None,
-                distinct_id=ctx.user_id,
+                distinct_id=ctx.distinct_id or ctx.user_id,
                 ip=ip,
+                user_agent=self._client_user_agent(ctx),
             )
 
         self._call(run)
@@ -161,8 +162,9 @@ class Telemetry:
                 self._umami.event(
                     url=url,
                     title=title,
-                    distinct_id=ctx.user_id,
+                    distinct_id=ctx.distinct_id or ctx.user_id,
                     ip=self._client_ip(ctx),
+                    user_agent=self._client_user_agent(ctx),
                 )
 
         self._call(run)
@@ -220,6 +222,7 @@ class Telemetry:
                     user_id,
                     scrub(traits) if traits else None,
                     ip=self._client_ip(_context.current()),
+                    user_agent=self._client_user_agent(_context.current()),
                 )
 
         self._call(run)
@@ -237,6 +240,15 @@ class Telemetry:
     # -- internals ---------------------------------------------------------
     def _client_ip(self, ctx: _context.Context) -> str | None:
         return ctx.ip if self._cfg and self._cfg.capture_ip else None
+
+    def _client_user_agent(self, ctx: _context.Context) -> str | None:
+        """The browser's User-Agent, so Umami files the event under the same visitor as
+        the browser's own events. Only with its IP (one without the other matches
+        nothing), and only when browser-shaped: Umami silently drops bot-looking ones."""
+        ua = ctx.user_agent
+        if self._client_ip(ctx) and ua and ua.startswith("Mozilla/"):
+            return ua
+        return None
 
     def _call(self, fn: Callable[[], None]) -> None:
         with self._lock:
