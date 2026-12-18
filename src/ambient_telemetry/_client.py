@@ -44,6 +44,26 @@ def normalize_error(err: object) -> BaseException:
     return Exception(f"Non-Error raised: {err!r}")
 
 
+def _privacy_options(app_options: dict[str, Any]) -> dict[str, Any]:
+    """Tells Sentry to collect no personal data by itself. sentry-sdk 3 replaced
+    ``send_default_pii`` with ``data_collection``, and refuses the old name."""
+    if "send_default_pii" in sentry_sdk.consts.DEFAULT_OPTIONS:  # sentry-sdk 2
+        return {"send_default_pii": False}
+    return {
+        # Anything the app sets in `data_collection` replaces the same key here.
+        "data_collection": {
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "database_query_data": False,
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "graphql": {"variables": False},
+            "queues": False,
+            **app_options.get("data_collection", {}),
+        }
+    }
+
+
 def _chain(
     ours: Callable[[Any, Any], Any], theirs: Callable[[Any, Any], Any] | None
 ) -> Callable[[Any, Any], Any]:
@@ -100,13 +120,13 @@ class Telemetry:
                         options["before_send"] = _chain(
                             _tag_client_ip, options.get("before_send")
                         )
+                    options.update(_privacy_options(options))
                     sentry_sdk.init(
                         dsn=config.glitchtip.dsn,
                         environment=config.environment,
                         release=config.release,
                         sample_rate=config.glitchtip.sample_rate,
                         traces_sample_rate=config.glitchtip.traces_sample_rate,
-                        send_default_pii=False,
                         **options,
                     )
                     sentry_sdk.set_tag("app", config.app)

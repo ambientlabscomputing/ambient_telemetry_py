@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- Fixed: with `sentry-sdk` 3, `init` failed with "Unknown option 'send_default_pii'" and only
+  logged it, so no error was ever sent. The library now works with `sentry-sdk` 2 and 3, and on 3
+  it sets `data_collection` so that Sentry collects no user data, cookies, or query data itself.
+- `sentry-sdk` 3 also removed `include_local_variables`. An app that passes it in
+  `sentry_options` must use `data_collection={"stack_frame_variables": False}` on 3.
+
 ## 0.4.0
 
 - With `capture_ip` on, server events carry the caller's browser User-Agent as well as its IP,
