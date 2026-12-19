@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- `report_bug(description, title=, name=, email=, tags=, extra=)`: file a bug report a user wrote. Each
+  one is its own GlitchTip issue, tagged `report_type:bug_report`, and is never sampled out.
+- `sample_rate` is now applied in a `before_send` hook, so that bug reports are exempt from it.
+
 ## 0.4.2
 
 - Changed: error reports no longer carry local variables. In a web request, they held the raw

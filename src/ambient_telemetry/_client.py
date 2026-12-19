@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import logging
+import random
 import re
 import threading
 from collections import deque
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import sentry_sdk
 
-from . import _context
+from . import _bugs, _context
 from ._types import Data, Level, TelemetryConfig
 from ._umami import UmamiTransport
 from ._urls import scrub_breadcrumb, scrub_event
@@ -94,13 +95,25 @@ def _tag_client_ip(event: Any, hint: Any) -> Any:
     return event
 
 
+def _sample_errors(rate: float) -> Callable[[Any, Any], Any]:
+    """The SDK's ``sample_rate`` would drop bug reports too, so sampling is done here."""
+
+    def hook(event: Any, hint: Any) -> Any:
+        if _bugs.is_bug_report(event) or random.random() < rate:
+            return event
+        return None
+
+    return hook
+
+
 class Telemetry:
     """The API contract shared with the TypeScript library:
-    init, track, page, capture_error, identify, flush. Nothing here raises."""
+    init, track, page, capture_error, report_bug, identify, flush. Nothing here raises."""
 
     def __init__(self) -> None:
         self._cfg: TelemetryConfig | None = None
         self._umami: UmamiTransport | None = None
+        self._errors_ready = False
         self._pending: deque[Callable[[], None]] = deque(maxlen=_MAX_PENDING)
         self._lock = threading.Lock()
 
@@ -128,16 +141,24 @@ class Telemetry:
                         options["before_send"] = _chain(
                             _tag_client_ip, options.get("before_send")
                         )
+                    if config.glitchtip.sample_rate < 1:
+                        options["before_send"] = _chain(
+                            _sample_errors(config.glitchtip.sample_rate),
+                            options.get("before_send"),
+                        )
+                    # Older sentry-sdk 2 releases cut strings at 1024 characters.
+                    if "send_default_pii" in sentry_sdk.consts.DEFAULT_OPTIONS:
+                        options.setdefault("max_value_length", _bugs.MAX_DESCRIPTION)
                     options.update(_privacy_options(options))
                     sentry_sdk.init(
                         dsn=config.glitchtip.dsn,
                         environment=config.environment,
                         release=config.release,
-                        sample_rate=config.glitchtip.sample_rate,
                         traces_sample_rate=config.glitchtip.traces_sample_rate,
                         **options,
                     )
                     sentry_sdk.set_tag("app", config.app)
+                    self._errors_ready = True
                 if config.umami:
                     self._umami = UmamiTransport(
                         config.umami, sanitize_url=config.sanitize_url
@@ -225,14 +246,7 @@ class Telemetry:
                 return
             exc, meta = out
             with sentry_sdk.new_scope() as scope:
-                for k, v in (meta.get("tags") or {}).items():
-                    scope.set_tag(k, v)
-                if ctx.org_id:
-                    scope.set_tag("org_id", ctx.org_id)
-                if ctx.session_id:
-                    scope.set_tag("session_id", ctx.session_id)
-                if ctx.user_id:
-                    scope.set_user({"id": ctx.user_id})
+                self._apply_identity(scope, meta.get("tags") or {}, ctx)
                 for k, v in (meta.get("extra") or {}).items():
                     scope.set_extra(k, v)
                 if meta.get("level"):
@@ -240,6 +254,50 @@ class Telemetry:
                 sentry_sdk.capture_exception(exc)
 
         self._call(run)
+
+    def report_bug(
+        self,
+        description: str,
+        *,
+        title: str | None = None,
+        name: str | None = None,
+        email: str | None = None,
+        tags: dict[str, str] | None = None,
+        extra: Data | None = None,
+    ) -> str | None:
+        """File a bug report a user wrote, as its own GlitchTip issue.
+
+        Returns the report's id (the GlitchTip event id), or None if nothing will be sent:
+        an empty description, or telemetry or GlitchTip is off. An id means the report was
+        queued, not that GlitchTip received it. ``name`` and ``email`` are for what the
+        user typed in to be contacted; do not fill them in from the account. ``before_send``
+        and ``sample_rate`` do not apply.
+        """
+        try:
+            event = _bugs.build(description, title, name, email)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("telemetry: invalid bug report: %s", exc)
+            return None
+        cfg = self._cfg
+        if event is None or (
+            cfg is not None and not (cfg.enabled and self._errors_ready)
+        ):
+            return None
+
+        def run() -> None:
+            cfg, ctx = self._cfg, _context.current()
+            assert cfg is not None
+            if not self._errors_ready:
+                return
+            with sentry_sdk.new_scope() as scope:
+                own = {"app": cfg.app, **(tags or {}), _bugs.TAG: _bugs.VALUE}
+                self._apply_identity(scope, own, ctx)
+                if extra:
+                    event["extra"] = {**scrub(extra), **event["extra"]}
+                sentry_sdk.capture_event(cast("Any", event))
+
+        self._call(run)
+        return str(event["event_id"])
 
     def identify(self, user_id: str, traits: Data | None = None) -> None:
         def run() -> None:
@@ -266,6 +324,18 @@ class Telemetry:
         return ok
 
     # -- internals ---------------------------------------------------------
+    def _apply_identity(
+        self, scope: Any, tags: dict[str, str], ctx: _context.Context
+    ) -> None:
+        for k, v in tags.items():
+            scope.set_tag(k, v)
+        if ctx.org_id:
+            scope.set_tag("org_id", ctx.org_id)
+        if ctx.session_id:
+            scope.set_tag("session_id", ctx.session_id)
+        if ctx.user_id:
+            scope.set_user({"id": ctx.user_id})
+
     def _client_ip(self, ctx: _context.Context) -> str | None:
         return ctx.ip if self._cfg and self._cfg.capture_ip else None
 

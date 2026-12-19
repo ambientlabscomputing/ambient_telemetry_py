@@ -3,7 +3,7 @@
 Python port of [`ambient_telemetry_ts`](https://github.com/ambientlabscomputing/ambient_telemetry_ts). Sends product events to our self-hosted Umami and errors to GlitchTip (Sentry protocol), using the same API contract.
 
 ```
-track() -> Umami          capture_error() -> sentry-sdk -> GlitchTip
+track() -> Umami          capture_error(), report_bug() -> sentry-sdk -> GlitchTip
 ```
 
 ## Install
@@ -11,7 +11,7 @@ track() -> Umami          capture_error() -> sentry-sdk -> GlitchTip
 Internal, GitHub-only, not on PyPI:
 
 ```bash
-uv add "ambient-telemetry @ git+https://github.com/ambientlabscomputing/ambient_telemetry_py@v0.3.0"
+uv add "ambient-telemetry @ git+https://github.com/ambientlabscomputing/ambient_telemetry_py@v0.5.0"
 ```
 
 ## Usage
@@ -37,6 +37,28 @@ at.bind(user_id=str(user.id), org_id=str(org.id))  # once auth has resolved the 
 at.track("project_created", {"floorplans": 2}, url="/projects")
 at.capture_error(exc, tags={"area": "billing"})
 ```
+
+## Bug reports
+
+For a "report a bug" form. Call it from the endpoint the form posts to:
+
+```python
+report_id = at.report_bug(
+    body.description,  # required
+    title=body.title,  # default: first line of the description
+    email=body.email,  # only what the user typed in to be contacted
+    extra={"page": body.page},
+)
+if report_id is None:
+    raise HTTPException(503, "Bug reports are not available")
+```
+
+- The return value is the report's id, which you can show the user as a reference. It is `None` if the description is empty, or telemetry or GlitchTip is off. An id means the report was queued, not that GlitchTip received it.
+- Identity from `bind` goes with it. `before_send` and `sample_rate` do not apply.
+- The description is cut at 10,000 characters.
+- **In GlitchTip** each report is its own issue titled `Bug report: …`, at level `info`. Find them all with `report_type:bug_report`; the full text is `description` in the event's additional data. To be notified, set an alert on the project.
+- **Privacy:** the description and contact fields are sent as written. Say so next to your form, and only pass an email or name the user typed for this.
+- Text only: there are no screenshots or attachments, because GlitchTip does not store them.
 
 ## Config reference
 
@@ -79,7 +101,7 @@ Add `X-Ambient-Session` to your CORS `allow_headers`, or browsers will block eve
 
 ## Contract (same as the TS library)
 
-`init`, `track`, `page`, `capture_error`, `identify`, `flush`. Nothing raises; calls before `init` are buffered (max 50) and replayed; `enabled=False` is a full no-op; keys like `password` and `token` are redacted; Umami requests send a browser-shaped `User-Agent` (Umami silently drops bot-looking ones with HTTP 200).
+`init`, `track`, `page`, `capture_error`, `report_bug`, `identify`, `flush`. Nothing raises; calls before `init` are buffered (max 50) and replayed; `enabled=False` is a full no-op; keys like `password` and `token` are redacted; Umami requests send a browser-shaped `User-Agent` (Umami silently drops bot-looking ones with HTTP 200).
 
 ## Knowing who the user is (`capture_ip`)
 
